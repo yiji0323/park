@@ -36,6 +36,7 @@
       const result = await api("/api/blacklist", jsonPost({plate, reason}));
       if (plate === byId("block-plate").value && reason === byId("block-reason").value) form.reset();
       notifyBlock(result.plate + " 已加入黑名單");
+      updateAccessNotice(result.plate, true);
       await loadBlocks();
     } catch (err) { notifyBlock(err.message, true); }
     finally { button.disabled = false; }
@@ -48,6 +49,7 @@
     try {
       await api("/api/blacklist/" + encodeURIComponent(plate), {method:"DELETE"});
       scanner.recent.delete(plate);
+      updateAccessNotice(plate, false);
       notifyBlock(plate + " 已解除入場限制");
     } catch (err) { notifyBlock(err.message, true); }
     finally { ev.target.disabled = false; await loadBlocks(); }

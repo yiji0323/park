@@ -78,12 +78,15 @@ byId("entry-form").addEventListener("submit", async (ev)=> {
     const result = await api("/api/entry", jsonPost({plate:byId("entry-plate").value, minutes_ago}));
     showToast(`${result.record.plate} 入場成功，分配至 ${result.record.slot} 號車位`);
     scanner.remember(result.record.plate);
+    report(result.record.plate + " 已入場，車位 " + result.record.slot + " 號");
     announce("入場成功，請前往第" + result.record.slot + "號車位");
     byId("entry-plate").value = "";
     await refresh();
   } catch(err) {
     showToast(err.message, true);
+    report(err.message);
     if (err.status === 403) announce("黑名單車輛，禁止入場");
+    if (err.status === 409) announce(err.message);
   }
   finally { button.disabled = false; }
 });
@@ -112,6 +115,7 @@ byId("exit-form").addEventListener("submit", async (ev) => {
     const result = await api("/api/exit", jsonPost({plate:byId("exit-plate").value}));
     const r = result.receipt;
     scanner.remember(r.plate);
+    report(r.plate + " 已離場，車位已釋放");
     announce("已模擬支付" + r.fee + "元，離場成功");
     byId("receipt-body").innerHTML = `<div class="receipt-row"><span>車牌</span><strong>${safeText(r.plate)}</strong></div><div class="receipt-row"><span>停放車位</span><strong>${r.slot} 號</strong></div><div class="receipt-row"><span>入場時間</span><strong>${fullDateText(r.entry_at)}</strong></div><div class="receipt-row"><span>離場時間</span><strong>${fullDateText(r.exit_at)}</strong></div><div class="receipt-row"><span>停留時間</span><strong>${duration(r.duration_minutes)}</strong></div><div class="receipt-total"><span>模擬已支付</span><strong>${price(r.fee)}</strong></div>`;
     byId("receipt").showModal();
@@ -183,6 +187,12 @@ function announce(text) {
 voice.disabled = !window.speechSynthesis;
 voice.onchange = () => voice.checked ? announce("語音播報已開啟") : speechSynthesis.cancel();
 
+function updateAccessNotice(plate, blocked) {
+  pauseScanning();
+  const message = plate + (blocked ? " 已加入黑名單" : " 已解除入場限制");
+  report(message);
+  showToast(message);
+}
 function report(message, confidence, average=false) {
   byId("scan-message").textContent = message;
   const badge = byId("confidence");
