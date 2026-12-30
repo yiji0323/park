@@ -4,10 +4,18 @@ const fs = require('node:fs');
 const db = new Map();
 function tab() {
   const window = {};
-  vm.runInNewContext(fs.readFileSync(__dirname + '/../static/demo.js','utf8'), {
+  const source=fs.readFileSync(__dirname + '/../static/demo.js','utf8');
+  vm.runInNewContext(source.replace("let workerPromise;", "window.glyphs=glyphs;let workerPromise;"), {
     window, URL, location:{href:'https://example.org/park/'}, navigator:{},
     localStorage:{getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v)}
   });
+  const pixels=new Uint8ClampedArray(360*120*4).fill(255);
+  const mark=(x,y,w,h)=>{for(let i=y;i<y+h;i++) pixels.fill(0,(i*360+x)*4,(i*360+x+w)*4);};
+  assert.equal(window.glyphs(pixels,360,120).length,0);
+  mark(5,0,7,120);
+  mark(136,53,19,6);
+  for(let i=0;i<7;i++) mark(20+i*42+(i>=3?20:0),18+i,24,74);
+  assert.equal(window.glyphs(pixels,360,120).length,7);
   return window.demoApi;
 }
 (async()=>{

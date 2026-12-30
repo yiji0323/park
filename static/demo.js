@@ -27,13 +27,97 @@
     await worker.setParameters({tessedit_char_whitelist:"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-", tessedit_pageseg_mode:"7"});
     return worker;
   }
+  // Find isolated dark glyphs. A phone bezel tends to be a single wide component.
+  function glyphs(pixels,w,h) {
+    const dark = new Uint8Array(w*h);
+    const queue = new Int32Array(w*h);
+    let lo=255, hi=0;
+    for (let i=0; i<dark.length; i++) {
+      const v=(pixels[4*i]+2*pixels[4*i+1]+pixels[4*i+2])>>2;
+      dark[i]=v;
+      lo=Math.min(lo,v);
+      hi=Math.max(hi,v);
+    }
+    if (hi-lo<55) return [];
+    const threshold=lo+(hi-lo)*.47;
+    for (let i=0;i<dark.length;i++) dark[i]=Number(dark[i]<threshold);
+    const boxes=[];
+    for (let start=0;start<dark.length;start++) {
+      if (!dark[start]) continue;
+      let left=w,right=0,top=h,bottom=0,n=1;
+      queue[0]=start;
+      dark[start]=0;
+      for(let j=0;j<n;j++) {
+        const p=queue[j], x=p%w, y=Math.floor(p/w);
+        left=Math.min(left,x);right=Math.max(right,x);
+        top=Math.min(top,y);bottom=Math.max(bottom,y);
+        for(const q of [x?p-1:-1,x<w-1?p+1:-1,p-w,p+w]) {
+          if (dark[q]) {dark[q]=0;queue[n++]=q;}
+        }
+      }
+      const height=bottom-top+1,width=right-left+1;
+      if (height>=Math.max(14,h*.08) && width>=height*.09 && width<=height*.94 &&
+          n>width*height*.12 && left>0 && right<w-1 && top>0 && bottom<h-1) {
+        boxes.push({left,top,width,height});
+      }
+    }
+    const candidates=boxes.sort((a,b)=>b.height-a.height).slice(0,60);
+    for(const ref of candidates) {
+      const row=candidates.filter(b=>Math.abs(b.height-ref.height)<ref.height*.22 &&
+        Math.abs(b.top-ref.top)<ref.height*.32).sort((a,b)=>a.left-b.left);
+      if (row.length>=5 && row.length<=8 && row.slice(1).every((b,i)=>{
+        const gap=b.left-row[i].left-row[i].width;
+        return gap>=-ref.height*.06 && gap<ref.height*.85;
+      })) return row;
+    }
+    return [];
+  }
+  async function cleanPlate(file) {
+    const image=await createImageBitmap(file);
+    const source=document.createElement("canvas");
+    const scale=Math.min(1,1280/image.width,800/image.height);
+    const w=source.width=Math.round(image.width*scale);
+    const h=source.height=Math.round(image.height*scale);
+    const ctx=source.getContext("2d");
+    ctx.drawImage(image,0,0,w,h);
+    image.close();
+    const row=glyphs(ctx.getImageData(0,0,w,h).data,w,h);
+    if (!row.length) return null;
+    // Straighten the baseline, widen condensed characters and add a white margin.
+    const out=document.createElement("canvas");
+    out.width=24+row.length*43;
+    out.height=80;
+    const dest=out.getContext("2d");
+    dest.fillStyle="white";
+    dest.fillRect(0,0,out.width,out.height);
+    dest.filter="grayscale(1) contrast(220%)";
+    row.forEach((b,i)=>{
+      const width=Math.min(38,Math.round(84*b.width/b.height));
+      dest.drawImage(source,b.left,b.top,b.width,b.height,12+i*43+(43-width)/2,12,width,56);
+    });
+    return {out,count:row.length};
+  }
   async function recognize(file) {
     if (!file || file.size > 5242880) fail("請選擇 5 MB 以內的圖片");
     let data;
     try {
       workerPromise ||= prepareOCR();
       const worker = await workerPromise;
-      ({data} = await worker.recognize(file));
+      const cleaned = await cleanPlate(file);
+      if (cleaned) {
+        ({data} = await worker.recognize(cleaned.out, {}, {text:true,blocks:true}));
+        const symbols = (data.blocks || []).flatMap(b=>b.paragraphs)
+          .flatMap(p=>p.lines).flatMap(l=>l.words).flatMap(w=>w.symbols);
+        // Word scores can be zero for non-dictionary strings. Use actual glyph
+        // scores only when every detected character has one corresponding symbol.
+        if (symbols.length===cleaned.count && symbols.every(s=>Number.isFinite(s.confidence)) &&
+            symbols.map(s=>s.text).join("")===data.text.replace(/\s/g,"")) {
+          data.confidence=symbols.reduce((sum,s)=>sum+s.confidence,0)/symbols.length;
+        }
+      }
+      if (!data || !/^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{5,8}$/.test(data.text.replace(/[\s-]/g,""))) {
+        ({data} = await worker.recognize(file));
+      }
     } catch {
       workerPromise = null;
       fail("無法載入辨識模型或讀取圖片，請檢查網路或手動輸入",503);
