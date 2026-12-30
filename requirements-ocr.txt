@@ -1,0 +1,4 @@
+# 選用：需要「真實攝影機擷取影像 -> Python OCR 讀車牌」時才安裝
+# EasyOCR 需要 PyTorch，下載體積較大；首次辨識也會下載模型。
+easyocr>=1.7,<2.0
+opencv-python-headless>=4.8,<5.0

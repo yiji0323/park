@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>智慧停車場｜管理系統</title>
+  <link rel="stylesheet" href="static/style.css">
+  <script src="static/scanner.js" defer></script>
+  <script src="static/app.js" defer></script>
+  <script src="static/blacklist.js" defer></script>
+<script src="static/demo.js"></script></head>
+<body>
+  <header class="site-header">
+    <div class="shell header-content">
+      <div class="brand"><span class="brand-icon">P</span><div><strong>智慧停車場</strong><small>Smart Parking · 資料結構專題</small></div></div>
+      <nav><span class="nav-active">管理介面</span><a href="sign.html" target="_blank" rel="noopener">對外車位看板 ↗</a></nav>
+    </div>
+  </header>
+  <main class="shell">
+    <a class="block-link" href="#blacklist">黑名單管理 ↓</a>
+    <div class="page-heading"><div><span class="eyebrow">CONTROL CENTER</span><h1>即時停車場總覽</h1><p>資料只存在此瀏覽器。請使用測試車牌，例如 ABC-1234。</p></div><span class="live"><i></i> 線上體驗版</span></div>
+    <section class="stats" aria-label="停車場統計">
+      <article class="stat-card primary"><span>剩餘車位</span><div class="stat-line"><strong id="remaining">—</strong><small>個可用車位</small></div><div class="meter"><span id="free-meter"></span></div></article>
+      <article class="stat-card"><span>車位總數</span><strong id="capacity">—</strong><small>模擬停車場</small></article>
+      <article class="stat-card"><span>目前停放</span><strong id="occupied">—</strong><small>已登記入場車輛</small></article>
+      <article class="stat-card"><span>停車費率</span><strong id="rate">—</strong><small id="rate-desc">讀取中…</small></article>
+    </section>
+    <div class="workspace">
+      <div class="left-column">
+        <section class="panel" aria-labelledby="camera-title">
+          <div class="panel-heading"><div><span class="kicker">01 · CAMERA</span><h2 id="camera-title">攝影機與車牌辨識</h2></div><span class="small-tag">實體攝影機</span></div>
+          <div class="camera-frame" id="camera-frame">
+            <video id="camera" autoplay playsinline muted></video>
+            <div id="camera-placeholder" class="camera-placeholder"><span class="camera-symbol">▣</span><strong>攝影機尚未啟動</strong><small>使用筆電或 USB 攝影機掃描車牌</small></div>
+            <div class="scan-guide" aria-hidden="true"><div class="scan-box"></div></div>
+            <span class="camera-caption">車牌請置於中央方框內</span>
+          </div>
+          <div class="button-row"><button class="btn dark" type="button" id="camera-toggle">啟動攝影機</button><button class="btn neutral" type="button" id="scan-entry">辨識 → 入場欄位</button><button class="btn neutral" type="button" id="scan-exit">辨識 → 離場欄位</button></div>
+          <div class="upload-row"><label for="image-upload">或上傳車牌照片（JPG／PNG）</label><input id="image-upload" type="file" accept="image/png,image/jpeg,image/webp" capture="environment"><select id="upload-target" aria-label="上傳辨識要填入的欄位"><option value="entry">填入入場</option><option value="exit">填入離場</option></select><button type="button" id="upload-scan" class="btn small">辨識圖片</button></div>
+          <div class="scanner">
+            <div class="scan-controls">
+              <button class="btn dark" type="button" id="auto-scan" aria-pressed="false">開始連續辨識</button>
+              <label><input type="checkbox" id="crop" checked> 只辨識綠框</label>
+              <label><input type="checkbox" id="voice"> 語音播報</label>
+            </div>
+            <div class="scan-report" role="status">
+              <span id="scan-message">等待辨識</span>
+              <strong id="confidence">信心值 —</strong>
+            </div>
+            <p class="helper">連續辨識會比對最近 3 次結果。符合條件後自動判斷入場或離場，填入空白欄位並暫停。請核對後手動確認，同車牌 30 秒內不重複自動填入。</p>
+          </div>
+          <p class="helper">辨識不到時可取消綠框限制或手動輸入。上傳照片一律辨識整張。首次 OCR 可能需要下載模型。</p>
+        </section>
+        <section class="panel" aria-labelledby="spaces-title">
+          <div class="panel-heading"><div><span class="kicker">02 · PARKING MAP</span><h2 id="spaces-title">車位使用情況</h2></div><div class="legend"><span><i class="dot vacant"></i> 空位</span><span><i class="dot occupied"></i> 使用中</span></div></div>
+          <div id="slots" class="slots-grid"><span class="muted">讀取中…</span></div>
+          <p class="helper">入場時自動配置最小編號的空位，離場後該車位立即回復可用。</p>
+        </section>
+      </div>
+      <div class="right-column">
+        <section class="panel action-panel" aria-labelledby="entry-title"><div class="panel-heading"><div><span class="kicker">03 · ENTRY</span><h2 id="entry-title">車輛入場</h2></div><span class="action-badge">IN</span></div>
+          <form id="entry-form"><label for="entry-plate">車牌號碼</label><input type="text" name="plate" id="entry-plate" placeholder="例如 ABC-1234" autocomplete="off" spellcheck="false" maxlength="12" required><label for="demo-time">模擬已停留時間（教學測試）</label><select id="demo-time"><option value="0">0 分鐘｜正常入場</option><option value="15">15 分鐘｜免費</option><option value="45">45 分鐘｜收費測試</option><option value="95">95 分鐘｜多段計費</option><option value="180">180 分鐘｜長時間停車</option></select><p class="form-note">選擇 95 分鐘代表將入場時間設為 95 分鐘前，方便立即驗證計費。</p><button class="btn success full" type="submit">＋ 確認入場並分配車位</button></form>
+        </section>
+        <section class="panel action-panel" aria-labelledby="exit-title"><div class="panel-heading"><div><span class="kicker">04 · EXIT / PAYMENT</span><h2 id="exit-title">車輛離場與繳費</h2></div><span class="action-badge amber">OUT</span></div>
+          <form id="exit-form"><label for="exit-plate">車牌號碼</label><input type="text" name="plate" id="exit-plate" placeholder="掃描或輸入已入場車牌" autocomplete="off" spellcheck="false" maxlength="12" required><button class="btn neutral full" type="button" id="estimate-btn">查詢停留時間與應付金額</button><div class="estimate-output" id="estimate-output" aria-live="polite"><span class="muted">尚未查詢費用</span></div><button class="btn warning full" type="submit">確認模擬付款並離場</button></form>
+        </section>
+        <section class="panel" aria-labelledby="events-title"><div class="panel-heading"><div><span class="kicker">05 · ACTIVITY</span><h2 id="events-title">最近動態</h2></div><button class="text-button" id="refresh-btn" type="button">重新整理</button></div><div id="events" class="events"><span class="muted">目前尚無操作紀錄</span></div></section>
+      </div>
+    </div>
+    <section class="panel history-panel" aria-labelledby="history-title"><div class="panel-heading"><div><span class="kicker">06 · DATABASE</span><h2 id="history-title">停車紀錄（瀏覽器儲存）</h2></div><span class="small-tag">最近 50 筆</span></div><div class="table-wrap"><table><thead><tr><th>車牌</th><th>車位</th><th>入場時間</th><th>離場時間</th><th>停留時間</th><th>停車費</th><th>狀態</th></tr></thead><tbody id="history-body"><tr><td colspan="7">讀取中…</td></tr></tbody></table></div></section>
+    <section class="panel history-panel" id="blacklist" aria-labelledby="block-title">
+      <div class="panel-heading">
+        <div><span class="kicker">07 · ACCESS CONTROL</span><h2 id="block-title">車牌黑名單</h2></div>
+        <span id="block-count" class="small-tag">讀取中…</span>
+      </div>
+      <form id="block-form">
+        <label>車牌號碼<input id="block-plate" type="text" required maxlength="12" placeholder="例如 ABC-1234" autocomplete="off"></label>
+        <label>原因（選填）<input id="block-reason" type="text" maxlength="100" placeholder="例如 多次違規停車"></label>
+        <button class="btn" type="submit">加入黑名單</button>
+      </form>
+      <p class="helper">加入後禁止再次入場。已停放的車輛仍可查費、繳費及離場。</p>
+      <p id="block-feedback" role="status"></p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>車牌</th><th>原因</th><th>加入時間</th><th>操作</th></tr></thead>
+        <tbody id="block-list"></tbody>
+      </table></div>
+    </section>
+    <footer><span>資料結構：Dictionary + Min-Heap + Deque + Set</span><span>GitHub Pages · 瀏覽器儲存 · Tesseract.js（選用）</span></footer>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <dialog id="receipt"><div class="receipt-content"><span class="kicker">PARKING RECEIPT</span><h2>模擬繳費完成</h2><div id="receipt-body"></div><button id="close-receipt" class="btn dark full" type="button">關閉收據</button></div></dialog>
+</body>
+</html>
